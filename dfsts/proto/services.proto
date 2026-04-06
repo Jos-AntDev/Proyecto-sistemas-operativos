@@ -1,0 +1,96 @@
+syntax = "proto3";
+
+package fileservice;
+
+// Chunk enviado/recibido
+message Chunk {
+  string filename = 1;
+  int32 id = 2;        // índice del chunk (0..total-1)
+  int32 total = 3;     // total de chunks
+  bytes data = 4;
+  string sha256 = 5;
+}
+
+// Respuesta simple
+message ChunkResult {
+  bool ok = 1;
+  string msg = 2;
+}
+
+// Request para descargar
+message FileRequest {
+  string filename = 1;
+}
+
+message ReceiveResult{
+  bool ok = 1;
+  bytes data = 2;
+}
+
+// Servicio que ofrece cada nodo
+service Distribuir {
+  // Unary: envia un chunk y recibe ok
+  rpc SendChunk(Chunk) returns (ChunkResult);
+
+  // Server-streaming: devuelve todos los chunks guardados para filename
+  rpc ReceiveChunks(FileRequest) returns (ReceiveResult);
+}
+
+message NodoMeta {
+  string id_nodo = 1;
+  int64 size_kb = 2;
+  string ruta_directorio = 3;
+  int32 estado = 4;          // 1 activo, 0 inactivo
+  int64 ultima_actualizacion = 5;
+}
+
+message ArchivoMeta {
+  int64 id_archivo = 1;
+  string nombre_archivo = 2;
+  double size_kb = 3;
+  int64 fecha_creacion = 4;
+  int32 num_bloques = 5;
+}
+
+message BloqueMeta {
+  int32 id_bloque = 1;
+  int64 id_archivo = 2;
+  string id_nodo = 3;
+  string checksum = 4;
+  double size_kb = 5;
+  int32 estado = 6;          // 1 disponible, 0 no disponible
+}
+
+message MetadataPackage {
+  repeated NodoMeta nodos = 1;
+  repeated ArchivoMeta archivos = 2;
+  repeated BloqueMeta bloques = 3;
+}
+
+message Empty {}
+
+// SYNC incremental
+
+// Request para pedir solo cambios desde un timestamp
+message MetadataRequest {
+  int64 desde_timestamp = 1;   // timestamp UNIX desde el cual quiero cambios
+}
+
+// Respuesta incremental: solo lo modificado
+message MetadataDelta {
+  repeated NodoMeta nodos = 1;       // nodos modificados
+  repeated ArchivoMeta archivos = 2; // archivos nuevos/actualizados
+  repeated BloqueMeta bloques = 3;   // bloques nuevos/actualizados
+  int64 timestamp_generado = 4;      // para actualizar el checkpoint
+}
+
+
+// Servicio de sincronización
+service MetadataSync {
+  rpc SyncMetadata(MetadataPackage) returns (Empty);          // EXISTENTE
+  rpc PullMetadata(Empty) returns (MetadataPackage);          // EXISTENTE
+
+  // NUEVO: sincronización incremental
+  rpc SyncMetadataDelta(MetadataDelta) returns (Empty);       // aplicar delta
+  rpc PullMetadataDelta(MetadataRequest) returns (MetadataDelta);  // pedir delta
+}
